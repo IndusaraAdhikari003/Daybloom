@@ -42,12 +42,15 @@
     }
 
     window.dayBloomAuth.onAuthStateChange((user) => {
-      if (user && el("appRoot").style.display === "none") {
+      const appIsRunning = el("appRoot").style.display !== "none";
+      if (user && !appIsRunning) {
         showApp();
         window.startDayBloomApp();
-      } else if (!user) {
-        // Signed out: reload to a clean slate rather than trying to
-        // tear down in-memory app state.
+      } else if (!user && appIsRunning) {
+        // Only reload on a genuine sign-out (the app was already running).
+        // The very first callback fires once on page load with whatever
+        // session currently exists, including "no session" on the login
+        // screen itself — reloading there would loop forever.
         location.reload();
       }
     });
