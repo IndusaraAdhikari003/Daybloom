@@ -101,11 +101,23 @@ function bindButtons(){
   $("#taskForm").addEventListener("submit",saveTask);
   $("#noteForm").addEventListener("submit",saveNote);
 }
+const TX_THEMES={professional:"#f4f6fa",slate:"#0f172a",midnight:"#090a10",night:"#17141a",kali:"#0e1116",hacker:"#000000",glass:"#dfe8f7",glassdark:"#070a1a"};
+const SOFT_THEMES={sakura:"#e88aa7",lavender:"#9b82d6",mint:"#65aa8a",peach:"#e99870",sky:"#6fa9d8"};
+function setBodyTheme(th,compact){
+  const cls=[];
+  if(TX_THEMES[th]){cls.push("tx",th); if(th==="glass"||th==="glassdark")cls.push("gl");}
+  else if(th && th!=="sakura")cls.push(th);
+  if(compact)cls.push("compact");
+  document.body.className=cls.join(" ");
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(meta)meta.content=TX_THEMES[th]||SOFT_THEMES[th]||"#e88aa7";
+  try{localStorage.setItem("daybloom_theme",JSON.stringify({th,compact:!!compact}));}catch(e){}
+}
+// Show the last-used look on the login screen too (before any account data is loaded).
+try{const s=JSON.parse(localStorage.getItem("daybloom_theme")||"null"); if(s)document.addEventListener("DOMContentLoaded",()=>setBodyTheme(s.th,s.compact));}catch(e){}
 function applyTheme(){
-  document.body.className="";
   const th=data.settings.theme;
-  if(th && th!=="sakura")document.body.classList.add(th);
-  if(data.settings.compact)document.body.classList.add("compact");
+  setBodyTheme(th,data.settings.compact);
   $$(".theme-choice").forEach(b=>b.classList.toggle("active",b.dataset.theme===th));
   if($("#compactToggle"))$("#compactToggle").checked=!!data.settings.compact;
   if($("#startupToggle"))$("#startupToggle").checked=!!data.settings.startup;

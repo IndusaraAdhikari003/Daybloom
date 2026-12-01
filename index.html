@@ -12,6 +12,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="themes.css">
 </head>
 <body>
   <div id="toast" class="toast"></div>
@@ -137,14 +138,25 @@
         <div class="settings-grid">
           <div class="card setting-card">
             <h2>🎨 Themes</h2>
-            <p class="muted">Choose a soft preset.</p>
+            <p class="muted">Pick a look. It follows your account on every device.</p>
             <div class="theme-grid">
-              <button class="theme-choice" data-theme="sakura">🌸 Sakura</button>
-              <button class="theme-choice" data-theme="lavender">💜 Lavender</button>
-              <button class="theme-choice" data-theme="mint">🌿 Mint</button>
-              <button class="theme-choice" data-theme="peach">🍑 Peach</button>
-              <button class="theme-choice" data-theme="sky">☁️ Sky</button>
-              <button class="theme-choice" data-theme="night">🌙 Night</button>
+              <div class="theme-group">Professional</div>
+              <button class="theme-choice" data-theme="professional"><span class="sw" style="background:#2563eb"></span>Professional</button>
+              <button class="theme-choice" data-theme="slate"><span class="sw" style="background:#0f172a;border-color:#38bdf8"></span>Slate</button>
+              <button class="theme-choice" data-theme="midnight"><span class="sw" style="background:linear-gradient(135deg,#090a10,#818cf8)"></span>Midnight</button>
+              <div class="theme-group">Glass</div>
+              <button class="theme-choice" data-theme="glass"><span class="sw" style="background:linear-gradient(135deg,#ffb3d1,#8fb8ff)"></span>Liquid Glass</button>
+              <button class="theme-choice" data-theme="glassdark"><span class="sw" style="background:linear-gradient(135deg,#6366f1,#22d3ee)"></span>Glass Dark</button>
+              <div class="theme-group">Hacker</div>
+              <button class="theme-choice" data-theme="kali"><span class="sw" style="background:#0e1116;border-color:#367bf0"></span>Kali Linux</button>
+              <button class="theme-choice" data-theme="hacker"><span class="sw" style="background:#000;border-color:#00ff41"></span>Matrix</button>
+              <div class="theme-group">Soft</div>
+              <button class="theme-choice" data-theme="sakura"><span class="sw" style="background:#e88aa7"></span>Sakura</button>
+              <button class="theme-choice" data-theme="lavender"><span class="sw" style="background:#9b82d6"></span>Lavender</button>
+              <button class="theme-choice" data-theme="mint"><span class="sw" style="background:#65aa8a"></span>Mint</button>
+              <button class="theme-choice" data-theme="peach"><span class="sw" style="background:#e99870"></span>Peach</button>
+              <button class="theme-choice" data-theme="sky"><span class="sw" style="background:#6fa9d8"></span>Sky</button>
+              <button class="theme-choice" data-theme="night"><span class="sw" style="background:#25202a;border-color:#e88aa7"></span>Night</button>
             </div>
           </div>
           <div class="card setting-card">

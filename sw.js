@@ -1,8 +1,9 @@
-const CACHE = "daybloom-v1";
+const CACHE = "daybloom-v2";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
+  "./themes.css",
   "./app.js",
   "./cloud-bridge.js",
   "./auth-ui.js",
@@ -29,19 +30,22 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
+  const req = event.request;
+  if (req.method !== "GET") return;
+  // Never touch cross-origin requests (Supabase API, CDN). Caching them could
+  // serve stale or another account's data from Cache Storage on a shared device.
+  if (new URL(req.url).origin !== self.location.origin) return;
+  // Network-first for our own files so a new deploy shows up immediately;
+  // fall back to the cache only when offline.
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const network = fetch(event.request)
-        .then((response) => {
-          if (response && response.ok) {
-            const clone = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(event.request, clone));
-          }
-          return response;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
+    fetch(req)
+      .then((response) => {
+        if (response && response.ok) {
+          const clone = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(req, clone));
+        }
+        return response;
+      })
+      .catch(() => caches.match(req))
   );
 });
