@@ -1,9 +1,11 @@
-const CACHE = "daybloom-v2";
+const CACHE = "daybloom-v3";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./themes.css",
+  "./layout.css",
+  "./timetable.js",
   "./app.js",
   "./cloud-bridge.js",
   "./auth-ui.js",

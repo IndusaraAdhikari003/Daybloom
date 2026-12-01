@@ -19,21 +19,9 @@ dialog{border:0;border-radius:22px;padding:0;background:transparent;box-shadow:0
 
 @media(max-width:640px){
   html,body{overflow-x:hidden}
-  .topbar{height:64px;padding:0 12px}
   .brand-sub{display:none}
   .top-actions{gap:4px}
   .icon-btn{height:40px;min-width:40px;padding:0 10px}
-  .app-shell{flex-direction:column;min-height:auto}
-  .sidebar{
-    width:100%;order:2;flex-direction:row;justify-content:space-around;
-    padding:6px 4px calc(6px + env(safe-area-inset-bottom));gap:2px;
-    position:sticky;bottom:0;border-right:0;border-top:1px solid #ffffffaa;
-    z-index:20;
-  }
-  .sidebar-bottom{display:none}
-  .nav{flex-direction:column;gap:3px;padding:8px 6px;font-size:10px;flex:1;min-height:52px;justify-content:center}
-  .nav span{display:inline;font-size:10px}
-  .content{order:1;padding:14px 14px 20px}
   .welcome-row,.page-head{flex-direction:column;align-items:stretch;gap:12px}
   .welcome-row .primary,.page-head .primary{width:100%}
   h1{font-size:24px}

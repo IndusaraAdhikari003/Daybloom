@@ -13,6 +13,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="themes.css">
+  <link rel="stylesheet" href="layout.css">
 </head>
 <body>
   <div id="toast" class="toast"></div>
@@ -52,12 +53,13 @@
   </header>
 
   <main class="app-shell">
-    <aside class="sidebar">
-      <button class="nav active" data-view="home">⌂ <span>Home</span></button>
-      <button class="nav" data-view="calendar">▣ <span>Calendar</span></button>
-      <button class="nav" data-view="tasks">✓ <span>Tasks</span></button>
-      <button class="nav" data-view="notes">▤ <span>Sticky Notes</span></button>
-      <button class="nav" data-view="settings">⚙ <span>Settings</span></button>
+    <aside class="sidebar" aria-label="Main navigation">
+      <button class="nav active" data-view="home"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5h4v5"/></svg><span>Home</span></button>
+      <button class="nav" data-view="calendar"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Calendar</span></button>
+      <button class="nav" data-view="tasks"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11.5l2.5 2.5L16 9.5"/><rect x="4" y="4" width="16" height="16" rx="4"/></svg><span>Tasks</span></button>
+      <button class="nav" data-view="timetable"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Timetable</span></button>
+      <button class="nav" data-view="notes"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v10.5L14.5 20H5z"/><path d="M14 20v-5.5h5"/></svg><span>Notes</span></button>
+      <button class="nav" data-view="settings"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Settings</span></button>
       <div class="sidebar-bottom">
         <div class="mini-tip">🌷<br><small>Make today<br>feel lighter.</small></div>
       </div>
@@ -105,6 +107,14 @@
             <div id="notePreview" class="note-preview"></div>
           </div>
 
+          <div class="card tt-home-card">
+            <div class="card-head">
+              <div><h2>🕒 Today's timetable</h2><span class="muted" id="ttHomeSub"></span></div>
+              <button class="text-btn" id="openTimetable">Open</button>
+            </div>
+            <div id="ttHomeList" class="tt-daylist compact"></div>
+          </div>
+
           <div class="card reminder-card">
             <div class="card-head"><div><h2>🔔 Next reminder</h2><span class="muted">Don't miss the important bits</span></div></div>
             <div id="nextReminder" class="next-reminder"></div>
@@ -126,6 +136,15 @@
           <button class="filter" data-filter="done">Completed</button>
         </div>
         <div class="card"><div id="allTasks" class="task-list large"></div></div>
+      </section>
+
+      <section id="timetableView" class="view">
+        <div class="page-head"><div><h1>Timetable</h1><p class="muted">Your weekly schedule: classes, work, routines.</p></div><button class="primary" id="ttAdd">＋ Add slot</button></div>
+        <div class="tt-days" id="ttDays" role="tablist" aria-label="Day of week"></div>
+        <div class="card tt-card">
+          <div id="ttDayList" class="tt-daylist"></div>
+          <div id="ttWeek" class="tt-week-wrap"></div>
+        </div>
       </section>
 
       <section id="notesView" class="view">
@@ -192,6 +211,28 @@
     </form>
   </dialog>
 
+  <dialog id="ttDialog">
+    <form method="dialog" id="ttForm" class="dialog-form">
+      <button type="button" class="dialog-close" data-close="ttDialog">×</button>
+      <h2 id="ttDialogTitle">🕒 Add timetable slot</h2>
+      <label>Title<input id="ttTitle" required maxlength="60" placeholder="e.g. Mathematics lecture"></label>
+      <div class="field-label">Repeats every</div>
+      <div class="tt-daypick" id="ttDayPick"></div>
+      <div class="two-col">
+        <label>Start<input id="ttStart" type="time" required value="09:00"></label>
+        <label>End<input id="ttEnd" type="time" required value="10:00"></label>
+      </div>
+      <label>Place / note <span class="muted">(optional)</span><input id="ttPlace" maxlength="60" placeholder="e.g. Room 204"></label>
+      <div class="field-label">Colour</div>
+      <div class="tt-colors" id="ttColors"></div>
+      <div class="dialog-actions">
+        <button type="button" class="danger" id="ttDelete" style="display:none;margin-right:auto">Delete</button>
+        <button type="button" class="secondary" data-close="ttDialog">Cancel</button>
+        <button class="primary">Save slot</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="noteDialog">
     <form method="dialog" id="noteForm" class="dialog-form">
       <button type="button" class="dialog-close" data-close="noteDialog">×</button>
@@ -210,6 +251,7 @@
   <script src="config.js"></script>
   <script src="cloud-bridge.js"></script>
   <script src="app.js"></script>
+  <script src="timetable.js"></script>
   <script src="auth-ui.js"></script>
   <script>
     if ("serviceWorker" in navigator) {

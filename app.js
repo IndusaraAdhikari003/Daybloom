@@ -25,9 +25,11 @@ function sameDay(a,b){ return a===b; }
 async function init() {
   data = await window.dayBloom.loadData();
   if (!data.events) data.events = [];
+  if (!data.timetable) data.timetable = [];
   applyTheme();
   bindNavigation();
   bindButtons();
+  bindTimetable();
   renderAll();
 
   // Desktop (Electron) shows its own min/max/close buttons; on the web/mobile
@@ -51,6 +53,7 @@ async function init() {
     window.dayBloom.onDataUpdated((updated) => {
       data = updated;
       if (!data.events) data.events = [];
+      if (!data.timetable) data.timetable = [];
       renderAll();
     });
   }
@@ -64,6 +67,7 @@ function goToView(view){
   if(navBtn)navBtn.classList.add("active");
   $$(".view").forEach(x=>x.classList.remove("active-view"));
   $(`#${view}View`).classList.add("active-view");
+  window.scrollTo(0,0);
   renderAll();
 }
 function bindButtons(){
@@ -89,7 +93,7 @@ function bindButtons(){
   $("#logoutBtn").onclick=async()=>{ if(confirm("Log out of DayBloom?")){ await window.dayBloomAuth.signOut(); } };
   $("#clearData").onclick=async()=>{
     if(confirm("Reset all DayBloom data? This cannot be undone.")){
-      data={tasks:[],notes:[],events:[],settings:{theme:"sakura",accent:"#e88aa7",compact:false,startup:false}};
+      data={tasks:[],notes:[],events:[],timetable:[],settings:{theme:"sakura",accent:"#e88aa7",compact:false,startup:false}};
       await save(); applyTheme(); renderAll(); toast("Data reset.");
     }
   };
@@ -122,8 +126,10 @@ function applyTheme(){
   if($("#compactToggle"))$("#compactToggle").checked=!!data.settings.compact;
   if($("#startupToggle"))$("#startupToggle").checked=!!data.settings.startup;
 }
-function renderAll(){ renderHome();renderCalendars();renderTasks();renderNotes();renderReminder(); }
+function renderAll(){ renderHome();renderCalendars();renderTasks();renderNotes();renderReminder();if(typeof renderTimetable==="function")renderTimetable(); }
 function renderHome(){
+  const gh=new Date().getHours();
+  $(".welcome-row h1").innerHTML=`Good ${gh<12?"morning":gh<18?"afternoon":"evening"}, <span>planner.</span>`;
   $("#homeDate").textContent=new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"});
   const today=data.tasks.filter(t=>t.date===selectedDate);
   $("#taskCount").textContent=`${today.length} task${today.length===1?"":"s"}`;
