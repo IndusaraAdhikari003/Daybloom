@@ -30,6 +30,7 @@ async function init() {
   bindNavigation();
   bindButtons();
   bindTimetable();
+  if (typeof bindClock === "function") bindClock();
   renderAll();
 
   // Desktop (Electron) shows its own min/max/close buttons; on the web/mobile
