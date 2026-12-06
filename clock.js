@@ -55,7 +55,9 @@
 
   /* ------------------------------------------------------------------ state */
   let prefs = null, tab = "clock", fsActive = false, ringing = null, ringTimer = null, ringCount = 0;
-  let wl = null, wlPending = false, wlFailAt = 0, tm = null, barTimer = null, last = {}, rot = {};
+  let wl = null, wlPending = false, wlFailAt = 0, tm = null, barTimer = null;
+  const MAIN = { root: document, last: {}, rot: {} }, PIPX = { root: null, last: {}, rot: {} };
+  let pipWin = null, pipMode = "clock", pipSeq = 0;
   let actx = null;
   const LS = "daybloom_clock_state_v1";
   let S = {
@@ -144,8 +146,8 @@
           <circle class="cap" cx="100" cy="100" r="4.8"/><circle class="cap2" cx="100" cy="100" r="1.8"/>`;
     return `<svg class="an init${a.seconds ? "" : " nosec"}" viewBox="0 0 200 200" role="img" aria-label="Analog clock"><circle class="face" cx="100" cy="100" r="98"/>${g}</svg>`;
   }
-  function unwrap(k, deg) {
-    const prev = rot[k];
+  function unwrap(ctx, k, deg) {
+    const rot = ctx.rot, prev = rot[k];
     if (prev === undefined) { rot[k] = deg; return deg; }
     let d = deg - (((prev % 360) + 360) % 360);
     if (d < -180) d += 360; if (d > 180) d -= 360;
@@ -227,6 +229,11 @@
     }
     saveState(); render();
   }
+  function skipPhase() {
+    const was = S.pomo.running; advance();
+    if (was) { S.pomo.endAt = Date.now() + S.pomo.left; S.pomo.running = true; }
+    saveState(); render();
+  }
   function setTimerTotal(sec) {
     if (S.timer.running) return;
     S.timer.total = sec * 1000; S.timer.left = S.timer.total; S.timer.done = false; saveState(); render();
@@ -274,9 +281,113 @@
     if (fsActive) barTimer = setTimeout(() => st.classList.add("idle"), 3500);
   }
 
+
+  /* ------------------------------------------------------------------ floating mini window (Document Picture-in-Picture) */
+  const pipSupported = () => "documentPictureInPicture" in window;
+  const IC = {
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.2" height="14" rx="1.2"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2"/></svg>',
+    reset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v5h5"/></svg>',
+    skip: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5.5v13a1 1 0 0 0 1.5.86L16 13.9V18a1 1 0 0 0 2 0V6a1 1 0 0 0-2 0v4.1L7.5 4.64A1 1 0 0 0 6 5.5z"/></svg>'
+  };
+  function pipSize() {
+    if (pipMode === "clock") return prefs.type === "analog" ? [300, 330] : [400, 220];
+    return [340, 250];
+  }
+  function pipTheme() { return pipMode === "clock" ? prefs[prefs.type].theme : prefs.digital.theme; }
+  function pipTimerBody() {
+    return '<div class="pp"><div class="pp-l" id="ppL"></div><div class="pp-t" id="ppT"></div><div class="pp-bar"><i id="ppBar"></i></div><div class="pp-sub" id="ppSub"></div></div>';
+  }
+  function pipActions() {
+    if (pipMode === "clock") return "";
+    const s = S[pipMode], k = pipMode;
+    let h = ringing === k ? '<button type="button" class="clk-act main wide" data-act="stopalarm">Stop alarm</button>' : "";
+    h += `<button type="button" class="clk-act main" data-act="${s.running ? "pause" : "start"}" aria-label="${s.running ? "Pause" : "Start"}">${s.running ? IC.pause : IC.play}</button>`;
+    if (k === "pomo") h += `<button type="button" class="clk-act" data-act="skip" aria-label="Skip">${IC.skip}</button>`;
+    h += `<button type="button" class="clk-act" data-act="reset" aria-label="Reset">${IC.reset}</button>`;
+    return h;
+  }
+  function pipRender() {
+    if (!pipWin) return;
+    try {
+      const d = pipWin.document, st = d.getElementById("pipStage"); if (!st) return;
+      st.dataset.ct = pipTheme(); st.classList.toggle("has-actions", pipMode !== "clock");
+      d.getElementById("pipBody").innerHTML = pipMode === "clock" ? clockBody() : pipTimerBody();
+      d.getElementById("pipActions").innerHTML = pipActions();
+      PIPX.last = {}; PIPX.rot = {}; PIPX.root = d;
+      pipUpdate();
+    } catch (e) { closePip(); }
+  }
+  function pipUpdate() {
+    if (!pipWin) return;
+    try {
+      PIPX.root = pipWin.document;
+      if (pipMode === "clock") { updateClock(new Date(), PIPX); return; }
+      const k = pipMode, s = S[k], l = leftMs(s), last = PIPX.last, Q = (x) => PIPX.root.querySelector(x);
+      const txt = fmtClock(l, s.total >= 3600000);
+      if (txt !== last.t) { last.t = txt; const el = Q("#ppT"); if (el) el.innerHTML = prefs.digital.style === "led" ? ledSVG(txt) : txt; }
+      const label = k === "timer" ? (s.done ? "Time's up" : s.running ? "Timer" : "Timer paused")
+        : (s.phase === "focus" ? "Focus" : s.phase === "short" ? "Short break" : "Long break") + ` · ${s.session}/${prefs.pomo.every}`;
+      if (label !== last.l) { last.l = label; const el = Q("#ppL"); if (el) el.textContent = label; }
+      const sub = s.running ? "Ends " + new Date(s.endAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : s.done ? "Press play to restart" : "";
+      if (sub !== last.s) { last.s = sub; const el = Q("#ppSub"); if (el) el.textContent = sub; }
+      const bar = Q("#ppBar"); if (bar) bar.style.width = (s.total ? Math.min(100, (l / s.total) * 100) : 0).toFixed(2) + "%";
+      const key = `${s.running}|${s.done}|${ringing}|${s.phase || ""}`;
+      if (key !== last.a) { last.a = key; Q("#pipActions").innerHTML = pipActions(); }
+    } catch (e) { closePip(); }
+  }
+  function closePip() {
+    const w = pipWin; pipWin = null;
+    try { if (w) w.close(); } catch (e) { /* already closed */ }
+    updateBar();
+  }
+  async function togglePip() {
+    if (pipWin) return closePip();
+    if (!pipSupported()) {
+      if (typeof toast === "function") toast("Mini window needs Chrome or Edge 116+ on a computer.");
+      return;
+    }
+    unlockAudio(); askNotify();                       // this click is the user gesture that lets alarms make sound later
+    pipMode = tab;
+    const [w, h] = pipSize();
+    let win;
+    try { win = await window.documentPictureInPicture.requestWindow({ width: w, height: h }); }
+    catch (e) { if (typeof toast === "function") toast("Couldn't open the mini window."); return; }
+    const mySeq = ++pipSeq;
+    pipWin = win;
+    const d = win.document;
+    // copy our stylesheets into the new window so the clock looks identical
+    // (copy the rules themselves: a relative <link> would not resolve inside the new about:blank document)
+    [...document.styleSheets].forEach((ss) => {
+      try {
+        const st = d.createElement("style");
+        st.textContent = [...ss.cssRules].map((r) => r.cssText).join("\n");
+        d.head.appendChild(st);
+      } catch (e) {
+        if (ss.href) { const l = d.createElement("link"); l.rel = "stylesheet"; l.href = ss.href; d.head.appendChild(l); }   // rules not readable: link by absolute URL
+      }
+    });
+    const base = d.createElement("style");
+    base.textContent = "html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:Inter,'Segoe UI',system-ui,sans-serif}";
+    d.head.appendChild(base);
+    d.title = "DayBloom";
+    d.body.innerHTML = '<div class="clk-stage is-pip" id="pipStage"><div class="clk-body" id="pipBody"></div><div class="clk-actions" id="pipActions"></div></div>';
+    d.addEventListener("click", (e) => {
+      const el = e.target.closest("[data-act]"); if (!el) return;
+      const a = el.dataset.act, k = pipMode;
+      if (a === "start") start(k); else if (a === "pause") pause(k); else if (a === "reset") reset(k);
+      else if (a === "skip") skipPhase(); else if (a === "stopalarm") stopAlarm();
+    });
+    // this window is visible, so its timers are not throttled: let it drive the clock while the main tab is minimised
+    const iv = win.setInterval(() => { if (pipWin === win) tick(); }, 500);
+    win.addEventListener("pagehide", () => { win.clearInterval(iv); if (pipSeq === mySeq && pipWin === win) { pipWin = null; updateBar(); } });
+    pipRender(); updateBar(); tick();
+  }
+
   /* ------------------------------------------------------------------ html builders */
   const ICON_FS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
   const ICON_EXIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+  const ICON_PIP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="5" rx="1" fill="currentColor"/></svg>';
   const ICON_SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
 
   const seg = (act, items, cur) => `<div class="seg" role="group">${items.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" class="${String(cur) === v ? "active" : ""}" aria-pressed="${String(cur) === v}">${l}</button>`).join("")}</div>`;
@@ -363,6 +474,7 @@
     aw.disabled = !wakeSupported(); aw.title = wakeSupported() ? "Keep the screen from turning off" : "Not supported in this browser";
     q("span", aw).textContent = on ? "Awake: ON" : "Stay awake";
     fs.innerHTML = (fsActive ? ICON_EXIT : ICON_FS) + `<span>${fsActive ? "Exit" : "Full screen"}</span>`;
+    const pb = q("#clkPip"); if (pb) { pb.classList.toggle("on", !!pipWin); q("span", pb).textContent = pipWin ? "Close mini" : "Mini window"; pb.setAttribute("aria-pressed", !!pipWin); }
     const f = q("#clkFmt"), ty = q("#clkType");
     if (f) f.textContent = prefs.format === "12" ? "12h → 24h" : "24h → 12h";
     if (ty) ty.textContent = prefs.type === "digital" ? "Analog" : "Digital";
@@ -375,36 +487,36 @@
     renderActions();
     q("#clkPanel").innerHTML = tab === "clock" ? panelClock() : tab === "timer" ? panelTimer() : panelPomo();
     q("#clkFmt").hidden = q("#clkType").hidden = tab !== "clock";
-    last = {}; rot = {};
-    updateBar(); tick();
+    MAIN.last = {}; MAIN.rot = {};
+    updateBar(); pipRender(); tick();
   }
-  function updateClock(now) {
-    const t = prefs.type, c = prefs[t];
+  function updateClock(now, ctx) {
+    const t = prefs.type, c = prefs[t], last = ctx.last, Q = (s) => ctx.root.querySelector(s);
     if (t === "digital") {
       const P = timeParts(now), key = P.h + P.m + (c.seconds ? P.s : "") + P.ap;
       if (key !== last.k) {
         last.k = key;
         if (c.style === "led") {
-          q("#dgLed").innerHTML = ledSVG(`${P.h}:${P.m}`) + (c.seconds ? `<span class="led-ss">${ledSVG(P.s, true)}</span>` : "") + (P.ap ? `<span class="dg-ap">${P.ap}</span>` : "");
+          Q("#dgLed").innerHTML = ledSVG(`${P.h}:${P.m}`) + (c.seconds ? `<span class="led-ss">${ledSVG(P.s, true)}</span>` : "") + (P.ap ? `<span class="dg-ap">${P.ap}</span>` : "");
         } else {
-          q("#dgHM").textContent = `${P.h}:${P.m}`;
-          const ss = q("#dgSS"), ap = q("#dgAP");
+          Q("#dgHM").textContent = `${P.h}:${P.m}`;
+          const ss = Q("#dgSS"), ap = Q("#dgAP");
           if (ss) ss.textContent = P.s; if (ap) ap.textContent = P.ap;
         }
       }
-      if (c.date) { const d = dateStr(now); if (d !== last.d) { last.d = d; q("#dgDate").textContent = d; } }
+      if (c.date) { const d = dateStr(now); if (d !== last.d) { last.d = d; Q("#dgDate").textContent = d; } }
     } else {
       const ls = Math.floor(now.getTime() / 1000 - now.getTimezoneOffset() * 60);
-      const set = (id, k, deg) => { const el = q(id); if (el) el.style.transform = `rotate(${unwrap(k, deg)}deg)`; };
+      const set = (id, k, deg) => { const el = Q(id); if (el) el.style.transform = `rotate(${unwrap(ctx, k, deg)}deg)`; };
       set("#anS", "s", (ls % 60) * 6);
       set("#anM", "m", ((ls % 3600) / 10));
       set("#anH", "h", prefs.format === "24" ? ((ls % 86400) / 240) : ((ls % 43200) / 120));
-      const d = q("#anDate"); if (d) { const s = dateStr(now); if (s !== last.d) { last.d = s; d.textContent = s; } }
-      const svg = q(".an.init"); if (svg) { svg.getBoundingClientRect(); svg.classList.remove("init"); }   // force style flush first, so the first placement never animates
+      const d = Q("#anDate"); if (d) { const s = dateStr(now); if (s !== last.d) { last.d = s; d.textContent = s; } }
+      const svg = Q(".an.init"); if (svg) { svg.getBoundingClientRect(); svg.classList.remove("init"); }   // force style flush first, so the first placement never animates
     }
   }
   function updateRing(k) {
-    const s = S[k], l = leftMs(s), txt = fmtClock(l, s.total >= 3600000);
+    const last = MAIN.last, s = S[k], l = leftMs(s), txt = fmtClock(l, s.total >= 3600000);
     const frac = s.total ? Math.min(1, l / s.total) : 0;
     const fg = q("#rgFg"); if (fg) fg.style.strokeDashoffset = (578.05 * (1 - frac)).toFixed(2);
     if (txt !== last.r) {
@@ -435,11 +547,11 @@
     ["timer", "pomo"].forEach((k) => { if (S[k].running && leftMs(S[k]) <= 0) finish(k); });
     const vis = viewVisible() || fsActive;
     if (vis && q("#clkBody")) {
-      if (tab === "clock") updateClock(new Date()); else updateRing(tab);
+      if (tab === "clock") updateClock(new Date(), MAIN); else updateRing(tab);
     }
-    updatePill(); wakeSync();
+    pipUpdate(); updatePill(); wakeSync();
     clearTimeout(tm);
-    tm = setTimeout(tick, vis ? 250 : S.timer.running || S.pomo.running ? 1000 : 5000);
+    tm = setTimeout(tick, vis ? 250 : S.timer.running || S.pomo.running || pipWin ? 1000 : 5000);
   }
 
   /* ------------------------------------------------------------------ events */
@@ -454,7 +566,8 @@
       case "pause": return pause(tab);
       case "reset": return reset(tab);
       case "stopalarm": return stopAlarm();
-      case "skip": { const was = S.pomo.running; advance(); if (was) { S.pomo.endAt = Date.now() + S.pomo.left; S.pomo.running = true; } saveState(); return render(); }
+      case "skip": return skipPhase();
+      case "pip": return togglePip();
       case "tpre": return setTimerTotal(Number(v));
       case "tdel": { prefs.timer.presets.splice(Number(el.dataset.i), 1); persist(); return render(); }
       case "tset": {
@@ -513,6 +626,7 @@
             <button type="button" class="clk-sbtn fs-only" data-act="cycle" id="clkTheme">🎨 Theme</button>
             <button type="button" class="clk-sbtn fs-only" data-act="fmtToggle" id="clkFmt"></button>
             <button type="button" class="clk-sbtn fs-only" data-act="typeToggle" id="clkType"></button>
+            <button type="button" class="clk-sbtn" data-act="pip" id="clkPip">${ICON_PIP}<span>Mini window</span></button>
             <button type="button" class="clk-sbtn" data-act="awake" id="clkAwake">${ICON_SUN}<span>Stay awake</span></button>
             <button type="button" class="clk-sbtn" data-act="full" id="clkFs"></button>
           </div>
@@ -534,7 +648,7 @@
     v.addEventListener("change", onChange);
     const st = q("#clkStage");
     st.addEventListener("pointermove", showBar); st.addEventListener("pointerdown", showBar);
-    new MutationObserver(() => { if (viewVisible()) { last = {}; tick(); } else if (fsActive) exitFull(); else tick(); })
+    new MutationObserver(() => { if (viewVisible()) { MAIN.last = {}; tick(); } else if (fsActive) exitFull(); else tick(); })
       .observe(v, { attributes: true, attributeFilter: ["class"] });
   }
 
@@ -550,7 +664,7 @@
       if (typeof goToView === "function") goToView("clock");
       render();
     });
-    document.addEventListener("visibilitychange", () => { last = {}; tick(); });
+    document.addEventListener("visibilitychange", () => { MAIN.last = {}; tick(); });
     document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && fsActive) exitFull(); });
     document.addEventListener("webkitfullscreenchange", () => { if (!document.webkitFullscreenElement && fsActive) exitFull(); });
     document.addEventListener("keydown", (e) => {
@@ -558,7 +672,7 @@
       if (!viewVisible() || /^(INPUT|SELECT|TEXTAREA)$/.test((e.target || {}).tagName || "")) return;
       if ((e.key === "f" || e.key === "F") && !e.metaKey && !e.ctrlKey && !e.altKey) { fsActive ? exitFull() : enterFull(); }
     });
-    window.addEventListener("pagehide", () => { saveState(); });
+    window.addEventListener("pagehide", () => { saveState(); try { if (pipWin) pipWin.close(); } catch (e) { /* ignore */ } });
     render();
   };
 })();
