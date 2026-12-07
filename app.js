@@ -16,21 +16,29 @@ function prettyDate(s) {
 }
 function uid(prefix="id") { return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`; }
 function save() { return window.dayBloom.saveData(data); }
+let toastTimer=null;
 function toast(msg) {
   const t=$("#toast"); t.textContent=msg; t.classList.add("show");
-  setTimeout(()=>t.classList.remove("show"),2200);
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove("show"),2600);
 }
+// Values that come from saved data are never trusted inside HTML.
+const PRIORITIES=["low","normal","high"], NOTE_COLORS=["yellow","pink","blue","green","purple"];
+const safePriority=p=>PRIORITIES.includes(p)?p:"normal";
+const safeColor=c=>NOTE_COLORS.includes(c)?c:"yellow";
+const safeId=s=>String(s).replace(/[^\w-]/g,"");
 function sameDay(a,b){ return a===b; }
 
 async function init() {
   data = await window.dayBloom.loadData();
   if (!data.events) data.events = [];
   if (!data.timetable) data.timetable = [];
+  if (!data.settings) data.settings = {};
   applyTheme();
   bindNavigation();
   bindButtons();
   bindTimetable();
   if (typeof bindClock === "function") bindClock();
+  if (typeof bindAccount === "function") bindAccount();
   renderAll();
 
   // Desktop (Electron) shows its own min/max/close buttons; on the web/mobile
@@ -93,8 +101,8 @@ function bindButtons(){
   $("#testNotify").onclick=()=>window.dayBloom.notify("🌸 DayBloom","This is your test reminder. You are all set!");
   $("#logoutBtn").onclick=async()=>{ if(confirm("Log out of DayBloom?")){ await window.dayBloomAuth.signOut(); } };
   $("#clearData").onclick=async()=>{
-    if(confirm("Reset all DayBloom data? This cannot be undone.")){
-      data={tasks:[],notes:[],events:[],timetable:[],settings:{theme:"sakura",accent:"#e88aa7",compact:false,startup:false}};
+    if(confirm("Clear all tasks, notes and timetable slots? Your theme and clock settings are kept. This cannot be undone.")){
+      data={tasks:[],notes:[],events:[],timetable:[],settings:data.settings};
       await save(); applyTheme(); renderAll(); toast("Data reset.");
     }
   };
@@ -160,7 +168,7 @@ function renderCalendar(el,large){
     const has=data.tasks.some(t=>t.date===iso&&!t.completed);
     const events=data.events.filter(e=>e.date===iso);
     html+=`<button class="day ${muted?"muted-day":""} ${iso===selectedDate?"selected":""} ${iso===isoDate(new Date())?"today":""} ${has?"has-task":""}" data-date="${iso}">
-      <strong>${date.getDate()}</strong>${large&&events.length?`<div class="day-events">${events[0].title}</div>`:""}</button>`;
+      <strong>${date.getDate()}</strong>${large&&events.length?`<div class="day-events">${escapeHtml(events[0].title)}</div>`:""}</button>`;
   }
   html+="</div>";el.innerHTML=html;
   el.querySelectorAll(".day").forEach(b=>b.onclick=()=>{selectedDate=b.dataset.date;calendarCursor=new Date(`${selectedDate}T00:00:00`);renderAll();});
@@ -168,13 +176,13 @@ function renderCalendar(el,large){
 function renderTaskList(el,tasks){
   if(!tasks.length){el.innerHTML=`<div class="empty">🌷 Nothing here yet.<br>Add a task and make it a good day.</div>`;return;}
   el.innerHTML=tasks.map(t=>`<div class="task ${t.completed?"done":""}">
-    <button class="check ${t.completed?"done":""}" data-id="${t.id}">${t.completed?"✓":""}</button>
+    <button class="check ${t.completed?"done":""}" data-id="${safeId(t.id)}" aria-label="${t.completed?"Mark as not done":"Mark as done"}">${t.completed?"✓":""}</button>
     <div class="task-title">${escapeHtml(t.title)}${t.reminder?`<div class="muted">🔔 ${formatReminder(t.reminder)}</div>`:""}</div>
-    <span class="priority ${t.priority}">${t.priority}</span>
-    <button class="delete-task" data-delete="${t.id}" title="Delete">×</button>
+    <span class="priority ${safePriority(t.priority)}">${safePriority(t.priority)}</span>
+    <button class="delete-task" data-delete="${safeId(t.id)}" title="Delete" aria-label="Delete task">×</button>
   </div>`).join("");
-  el.querySelectorAll(".check").forEach(b=>b.onclick=async()=>{const t=data.tasks.find(x=>x.id===b.dataset.id);t.completed=!t.completed;if(t.completed)t.reminded=true;await save();renderAll();});
-  el.querySelectorAll("[data-delete]").forEach(b=>b.onclick=async()=>{data.tasks=data.tasks.filter(x=>x.id!==b.dataset.delete);await save();renderAll();});
+  el.querySelectorAll(".check").forEach(b=>b.onclick=async()=>{const t=data.tasks.find(x=>safeId(x.id)===b.dataset.id);if(!t)return;t.completed=!t.completed;if(t.completed)t.reminded=true;await save();renderAll();});
+  el.querySelectorAll("[data-delete]").forEach(b=>b.onclick=async()=>{data.tasks=data.tasks.filter(x=>safeId(x.id)!==b.dataset.delete);await save();renderAll();});
 }
 function renderTasks(){
   let list=[...data.tasks];
@@ -186,12 +194,12 @@ function renderTasks(){
 }
 function renderNotes(){
   $("#notesGrid").innerHTML=data.notes.length?data.notes.map(n=>noteHTML(n,true)).join(""):`<div class="card empty">🗒️<br>No notes yet. Create your first sticky note.</div>`;
-  $$("#notesGrid [data-note-delete]").forEach(b=>b.onclick=async()=>{data.notes=data.notes.filter(n=>n.id!==b.dataset.noteDelete);await save();renderAll();});
+  $$("#notesGrid [data-note-delete]").forEach(b=>b.onclick=async()=>{data.notes=data.notes.filter(n=>safeId(n.id)!==b.dataset.noteDelete);await save();renderAll();});
 }
 function noteHTML(n,full=false){
-  return `<article class="note-card note-${n.color}">
-    ${full?`<div class="note-actions"><button data-note-delete="${n.id}">🗑</button></div>`:""}
-    <h3>${escapeHtml(n.title||"My note")}</h3><p>${escapeHtml(n.text).replace(/\n/g,"<br>")}</p>
+  return `<article class="note-card note-${safeColor(n.color)}">
+    ${full?`<div class="note-actions"><button data-note-delete="${safeId(n.id)}" aria-label="Delete note">🗑</button></div>`:""}
+    <h3>${escapeHtml(n.title||"My note")}</h3><p>${escapeHtml(n.text||"").replace(/\n/g,"<br>")}</p>
   </article>`;
 }
 function renderReminder(){
@@ -207,6 +215,7 @@ async function saveTask(e){
   const title=$("#taskTitle").value.trim();
   if(!title){toast("Please enter a task name.");return;}
   const reminder=$("#taskReminder").value;
+  if(reminder&&"Notification"in window&&Notification.permission==="default"){try{Notification.requestPermission();}catch(e){}}
   data.tasks.push({id:uid("task"),title,date:$("#taskDate").value,reminder:reminder||null,priority:$("#taskPriority").value,completed:false,reminded:false});
   await save();$("#taskDialog").close();renderAll();toast("Task saved 🌸");
 }

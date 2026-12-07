@@ -143,3 +143,39 @@ button{font-family:inherit}
 .tt-colors input:focus-visible+span{outline:2px solid var(--accent);outline-offset:3px}
 
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto !important}}
+
+/* ---------- global ---------- */
+[hidden]{display:none !important}
+
+/* ---------- auth (login / sign-up / reset) ---------- */
+.auth-card label{position:relative}
+.pw-label{display:flex;justify-content:space-between;align-items:center}
+.pw-toggle{font-size:12px;padding:2px 6px}
+.auth-msg{border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.45;margin-bottom:6px;text-align:left;background:rgba(128,128,128,.14)}
+.auth-msg.err{background:#ffe4e8;color:#a82d4f}
+.auth-msg.ok{background:#e3f6ea;color:#1c6b3c}
+body.tx.midnight .auth-msg.err,body.tx.slate .auth-msg.err,body.tx.kali .auth-msg.err,body.tx.hacker .auth-msg.err,body.tx.glassdark .auth-msg.err,body.tx.night .auth-msg.err{background:#4a1a27;color:#ffb3c4}
+body.tx.midnight .auth-msg.ok,body.tx.slate .auth-msg.ok,body.tx.kali .auth-msg.ok,body.tx.hacker .auth-msg.ok,body.tx.glassdark .auth-msg.ok,body.tx.night .auth-msg.ok{background:#12351f;color:#9be3b5}
+.auth-links{margin-top:12px;text-align:center}
+.pw-meter{margin:8px 0 0;text-align:left}
+.pw-meter .bar{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.pw-meter .bar i{height:5px;border-radius:99px;background:rgba(128,128,128,.28);display:block;transition:background .2s}
+.pw-meter[data-s="1"] .bar i:nth-child(-n+1){background:#ef4444}
+.pw-meter[data-s="2"] .bar i:nth-child(-n+2){background:#f59e0b}
+.pw-meter[data-s="3"] .bar i:nth-child(-n+3){background:#84cc16}
+.pw-meter[data-s="4"] .bar i{background:#22c55e}
+.pw-meter small{display:block;margin-top:6px;font-size:11.5px;color:var(--muted)}
+
+/* ---------- sync badge + account card ---------- */
+.sync-badge{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:99px;font-size:11px;font-weight:700;background:rgba(128,128,128,.16);color:var(--muted)}
+.sync-badge.bad{background:#ffe4e8;color:#a82d4f}
+.sync-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#9ca3af;margin-right:8px;flex:none}
+.sync-dot.saved{background:#22c55e}.sync-dot.saving{background:#f59e0b}.sync-dot.offline,.sync-dot.error{background:#ef4444}
+.sync-line{display:flex;align-items:center;font-size:13px;font-weight:600;margin:6px 0 4px}
+.sub-h{font-size:12px;font-weight:800;letter-spacing:.3px;margin:18px 0 8px}
+.acct-form{display:flex;flex-direction:column;gap:8px}
+.acct-form input,.acct-row select{border:1px solid var(--line,rgba(128,128,128,.3));border-radius:11px;padding:10px 12px;background:var(--field,#fff);color:var(--text);font:inherit;font-size:14px}
+.acct-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;font-weight:600}
+.setting-card .small{font-size:11.5px;margin:6px 0 10px}
+#accountCard button{margin-top:6px}
+@media(max-width:640px){.sync-badge{padding:0 8px}.acct-form input,.acct-row select{font-size:16px}}

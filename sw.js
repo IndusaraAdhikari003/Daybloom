@@ -1,4 +1,4 @@
-const CACHE = "daybloom-v4";
+const CACHE = "daybloom-v5";
 const ASSETS = [
   "./",
   "./index.html",
@@ -11,6 +11,9 @@ const ASSETS = [
   "./app.js",
   "./cloud-bridge.js",
   "./auth-ui.js",
+  "./account.js",
+  "./sw-register.js",
+  "./vendor/supabase.js",
   "./config.js",
   "./manifest.json",
   "./icons/icon-192.png",
@@ -19,7 +22,7 @@ const ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).catch(() => {})
+    caches.open(CACHE).then((cache) => Promise.all(ASSETS.map((a) => cache.add(a).catch(() => {}))))   // one missing file must not stop the rest
   );
   self.skipWaiting();
 });

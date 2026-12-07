@@ -22,8 +22,15 @@
     { k: "lavender", n: "Lavender", bg: "linear-gradient(160deg,#191331,#4a3c8c)", d: "#b79cff" }
   ];
   const THEME_KEYS = THEMES.map((t) => t.k);
+  const VOICES = {
+    bell: { n: "Bell", rep: true, gap: 1.3 }, grandfather: { n: "Grandfather clock", rep: true, gap: 1.9 },
+    temple: { n: "Temple bell", rep: true, gap: 3.2 }, cuckoo: { n: "Cuckoo clock", rep: true, gap: 1.1 },
+    windchime: { n: "Wind chime", rep: false }, chime: { n: "Soft chime", rep: false }, beep: { n: "Digital beep", rep: false }
+  };
+  const VOICE_KEYS = Object.keys(VOICES);
   const DEF = {
-    type: "digital", format: "12", keepAwake: false, sound: true, tone: "chime",
+    type: "digital", format: "12", keepAwake: false, sound: true, tone: "chime", volume: 0.8, muted: false,
+    chime: { on: false, preset: "60", custom: 45, strike: true, sound: "bell", quiet: { on: false, from: "22:00", to: "07:00" } },
     digital: { theme: "moderndark", style: "modern", seconds: true, date: true },
     analog: { theme: "modernlight", seconds: true, date: true, numbers: true },
     timer: { presets: [60, 300, 600, 900, 1500, 1800, 2700, 3600] },
@@ -45,7 +52,15 @@
   function sanitize(p) {
     if (!["digital", "analog"].includes(p.type)) p.type = DEF.type;
     if (!["12", "24"].includes(p.format)) p.format = DEF.format;
-    if (!["chime", "beep", "bell"].includes(p.tone)) p.tone = DEF.tone;
+    if (!VOICE_KEYS.includes(p.tone)) p.tone = DEF.tone;
+    p.volume = Math.min(1, Math.max(0, Number(p.volume))); if (!Number.isFinite(p.volume)) p.volume = DEF.volume;
+    const c = p.chime;
+    if (!VOICE_KEYS.includes(c.sound)) c.sound = "bell";
+    if (!["15", "30", "60", "c"].includes(c.preset)) c.preset = "60";
+    c.custom = clamp(c.custom, 1, 720);
+    const hm = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!hm.test(c.quiet.from)) c.quiet.from = "22:00";
+    if (!hm.test(c.quiet.to)) c.quiet.to = "07:00";
     ["digital", "analog"].forEach((t) => { if (!THEME_KEYS.includes(p[t].theme)) p[t].theme = DEF[t].theme; });
     if (!["modern", "led", "mono"].includes(p.digital.style)) p.digital.style = "modern";
     p.pomo.focus = clamp(p.pomo.focus, 1, 180); p.pomo.short = clamp(p.pomo.short, 1, 60);
@@ -156,23 +171,93 @@
   }
 
   /* ------------------------------------------------------------------ sound / alerts */
+  /* ----- audio graph: voices -> (bus) -> master volume -> compressor -> speakers ----- */
+  let master = null, chimeBus = null, chimeSched = 0, statusAt = 0;
   function unlockAudio() {
-    try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch (e) { /* no audio */ }
-  }
-  function beep(freq, t0, dur, type, gain) {
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type; o.frequency.value = freq;
-    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g); g.connect(actx.destination); o.start(t0); o.stop(t0 + dur + 0.05);
-  }
-  function playAlarm(force) {
-    if ((!prefs.sound && !force) || !actx) return;
     try {
-      const t = actx.currentTime + 0.03;
-      if (prefs.tone === "beep") for (let i = 0; i < 4; i++) beep(880, t + i * 0.25, 0.16, "square", 0.1);
-      else if (prefs.tone === "bell") { beep(523, t, 1.8, "triangle", 0.3); beep(1046, t, 1.4, "sine", 0.12); beep(1568, t, 1, "sine", 0.06); }
-      else { beep(659, t, 0.9, "sine", 0.3); beep(880, t + 0.22, 0.9, "sine", 0.3); beep(1175, t + 0.44, 1.3, "sine", 0.3); }
-    } catch (e) { /* ignore */ }
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === "suspended") actx.resume();
+      if (!master) {
+        master = actx.createGain();
+        const comp = actx.createDynamicsCompressor();
+        master.connect(comp); comp.connect(actx.destination);
+        actx.onstatechange = () => { statusAt = 0; };
+      }
+      applyVolume();
+    } catch (e) { /* no audio available */ }
+  }
+  function applyVolume() { if (master && prefs) master.gain.value = prefs.muted ? 0 : Math.pow(prefs.volume, 2); }
+  function ping(out, t, f, dur, gain, type, attack) {
+    const o = actx.createOscillator(), g = actx.createGain(), at = attack || 0.004;
+    o.type = type || "sine"; o.frequency.setValueAtTime(f, t);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + at); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.05);
+  }
+  const partials = (out, t, f0, ratios, gains, decays) => ratios.forEach((r, i) => ping(out, t, f0 * r, decays[i], gains[i]));
+  const VOICE_FN = {
+    bell: (o, t) => partials(o, t, 587, [1, 2, 2.76, 3, 4.07, 5.4], [0.45, 0.3, 0.2, 0.15, 0.09, 0.05], [2.6, 2, 1.5, 1.2, 0.9, 0.7]),
+    grandfather: (o, t) => { partials(o, t, 196, [1, 2.01, 3, 4.2, 5.2], [0.5, 0.32, 0.2, 0.1, 0.07], [3.4, 2.6, 2, 1.4, 1]); ping(o, t, 98, 2.2, 0.22); },
+    temple: (o, t) => [0, 1.3].forEach((d) => partials(o, t, 330 + d, [1, 2.76, 5.4, 8.93], [0.4, 0.22, 0.12, 0.06], [5.5, 4, 2.6, 1.6])),
+    cuckoo: (o, t) => [[740, 0], [587, 0.34]].forEach(([f, d]) => { ping(o, t + d, f, 0.28, 0.3); ping(o, t + d, f * 2, 0.22, 0.07); }),
+    windchime: (o, t) => { const sc = [1568, 1760, 2093, 2349, 2637, 3136]; let x = t; for (let i = 0; i < 7; i++) { ping(o, x, sc[Math.floor(Math.random() * sc.length)], 1.4, 0.15); x += 0.07 + Math.random() * 0.16; } },
+    chime: (o, t) => [659, 880, 1175].forEach((f, i) => ping(o, t + i * 0.22, f, 1.1, 0.26)),
+    beep: (o, t) => [0, 0.2].forEach((d) => ping(o, t + d, 880, 0.12, 0.16, "square"))
+  };
+  const playVoice = (id, t, out) => (VOICE_FN[id] || VOICE_FN.chime)(out, t);
+  function playAlarm(force) {
+    if (!actx || !master) return;
+    if (prefs.muted) { if (force && typeof toast === "function") toast("Sounds are muted."); return; }
+    if (!force && !prefs.sound) return;
+    try { playVoice(prefs.tone, actx.currentTime + 0.03, master); } catch (e) { /* ignore */ }
+  }
+
+  /* ----- chime like a real clock ----- */
+  const everyMin = () => (prefs.chime.preset === "c" ? prefs.chime.custom : Number(prefs.chime.preset));
+  const toMin = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
+  function nextBoundary(from, every) {
+    const d = new Date(from), mid = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const nextMid = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(), step = every * 60000;
+    return Math.min(nextMid, mid + (Math.floor((from - mid) / step) + 1) * step);
+  }
+  function inQuiet(t) {
+    const q2 = prefs.chime.quiet; if (!q2.on) return false;
+    const d = new Date(t), m = d.getHours() * 60 + d.getMinutes(), a = toMin(q2.from), b = toMin(q2.to);
+    if (a === b) return false;
+    return a < b ? m >= a && m < b : m >= a || m < b;
+  }
+  function cancelChime() {
+    if (chimeBus) { try { chimeBus.disconnect(); } catch (e) { /* ignore */ } chimeBus = null; }
+    chimeSched = 0; statusAt = 0;
+  }
+  function scheduleChime(b) {
+    if (!chimeBus) { chimeBus = actx.createGain(); chimeBus.connect(master); }
+    const c = prefs.chime, v = VOICES[c.sound] || VOICES.bell, d = new Date(b);
+    const t0 = actx.currentTime + Math.max(0.02, (b - Date.now()) / 1000);       // scheduled on the audio clock, so a throttled background tab still rings on time
+    const n = c.strike && v.rep && d.getMinutes() === 0 ? d.getHours() % 12 || 12 : 1;
+    for (let i = 0; i < n; i++) playVoice(c.sound, t0 + i * (v.gap || 1.2), chimeBus);
+  }
+  function chimeTick() {
+    const c = prefs.chime;
+    if (!c.on || prefs.muted || !actx || !master || actx.state !== "running") return;
+    const now = Date.now(), b = nextBoundary(now, everyMin());
+    if (b - now <= 150000 && b !== chimeSched) { chimeSched = b; if (!inQuiet(b)) scheduleChime(b); }
+  }
+  function chimeStatusText() {
+    const c = prefs.chime;
+    if (!c.on) return "Chime is off.";
+    if (prefs.muted) return "All sounds are muted.";
+    let t = Date.now(), out = "No chime is due: quiet hours cover the whole day.";
+    for (let i = 0; i < 1600; i++) {
+      const b = nextBoundary(t, everyMin());
+      if (!inQuiet(b)) { out = "Next chime: " + new Date(b).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); break; }
+      t = b;
+    }
+    return out + (actx && actx.state === "running" ? "" : ". Sound starts after your next tap or click on the page (a browser rule).");
+  }
+  function updateChimeStatus(force) {
+    const el = q("#chimeStatus"); if (!el) return;
+    const n = Date.now(); if (!force && n - statusAt < 5000) return;
+    statusAt = n; el.textContent = chimeStatusText();
   }
   function alarm(k, title, body) {
     ringing = k; ringCount = 0; playAlarm();
@@ -388,6 +473,8 @@
   const ICON_FS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
   const ICON_EXIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
   const ICON_PIP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="5" rx="1" fill="currentColor"/></svg>';
+  const ICON_BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7.5 2 7.5H4S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>';
+  const ICON_BELL_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 9.5-4.8M18 9c0 6 2 7.5 2 7.5H7"/><path d="M10 20a2 2 0 0 0 4 0"/><path d="M3 3l18 18"/></svg>';
   const ICON_SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
 
   const seg = (act, items, cur) => `<div class="seg" role="group">${items.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" class="${String(cur) === v ? "active" : ""}" aria-pressed="${String(cur) === v}">${l}</button>`).join("")}</div>`;
@@ -400,10 +487,29 @@
     return `<div><h3>Screen</h3>${opt("keepAwake", "Keep screen on while this page is open", prefs.keepAwake)}
       <p class="clk-note">${wakeSupported() ? "Full screen always keeps the screen on. On a phone, turn Auto-Lock off too if it still sleeps." : "This browser can't keep the screen awake. Try Chrome, Edge or Safari 16.4+, or set Auto-Lock to Never in your device settings."}</p></div>`;
   }
+  const voiceOpts = (cur) => VOICE_KEYS.map((k) => `<option value="${k}" ${cur === k ? "selected" : ""}>${VOICES[k].n}</option>`).join("");
+  function volumeHTML() {
+    const v = Math.round(prefs.volume * 100);
+    return `<div><h3>Volume</h3><div class="vol"><span aria-hidden="true">🔈</span><input type="range" min="0" max="100" step="1" value="${v}" data-vol aria-label="Volume"><b id="volVal">${v}%</b></div>
+      ${opt("muted", "Mute all sounds", prefs.muted, "data-mute")}</div>`;
+  }
   function soundHTML() {
     return `<div><h3>Alarm</h3>${opt("sound", "Play a sound when time is up", prefs.sound)}
-      <div class="row2" style="margin-top:8px"><select data-sel="tone" aria-label="Alarm sound" class="pbtn">${[["chime", "Chime"], ["beep", "Beep"], ["bell", "Bell"]].map(([v, l]) => `<option value="${v}" ${prefs.tone === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-      <button type="button" class="pbtn" data-act="stest">▶ Test sound</button></div></div>`;
+      <div class="row2" style="margin-top:8px"><select data-sel="tone" aria-label="Alarm sound" class="pbtn">${voiceOpts(prefs.tone)}</select>
+      <button type="button" class="pbtn" data-act="stest">▶ Test sound</button></div></div>${volumeHTML()}`;
+  }
+  function chimeHTML() {
+    const c = prefs.chime, v = VOICES[c.sound] || VOICES.bell;
+    return `<div><h3>Chime</h3>${opt("on", "Chime like a real clock", c.on, "data-chime")}
+      <p class="clk-note">Rings while DayBloom is open in a tab or window.</p>
+      ${c.on ? `<h3 style="margin-top:12px">Every</h3>${seg("cpreset", [["15", "15 min"], ["30", "30 min"], ["60", "Hourly"], ["c", "Custom"]], c.preset)}
+        ${c.preset === "c" ? `<div class="hms" style="margin-top:8px"><label class="cfield">Minutes between chimes (1–720)<input type="number" inputmode="numeric" min="1" max="720" data-cnum="custom" value="${c.custom}"></label></div>` : ""}
+        ${v.rep ? opt("strike", "Strike the hour (3 o'clock = 3 rings)", c.strike, "data-chime") : ""}
+        <h3 style="margin-top:12px">Sound</h3>
+        <div class="row2"><select data-csel="sound" class="pbtn" aria-label="Chime sound">${voiceOpts(c.sound)}</select><button type="button" class="pbtn" data-act="ctest">▶ Test</button></div>
+        ${opt("quiet", "Quiet hours (no chime)", c.quiet.on, "data-chime")}
+        ${c.quiet.on ? `<div class="hms"><label class="cfield">From<input type="time" data-q="from" value="${c.quiet.from}"></label><label class="cfield">Until<input type="time" data-q="to" value="${c.quiet.to}"></label></div>` : ""}` : ""}
+      <p class="clk-note" id="chimeStatus"></p></div>`;
   }
   function clockBody() {
     const t = prefs.type, c = prefs[t];
@@ -440,7 +546,7 @@
       <div><h3>Time format</h3>${seg("fmt", [["12", "12-hour"], ["24", "24-hour"]], prefs.format)}</div>
       ${t === "digital" ? `<div><h3>Digital style</h3>${seg("dstyle", [["modern", "Modern"], ["led", "LED"], ["mono", "Mono"]], c.style)}</div>` : ""}
       <div><h3>Show</h3>${opt("seconds", "Seconds", c.seconds)}${opt("date", "Date", c.date)}${t === "analog" ? opt("numbers", "Numbers", c.numbers) : ""}</div>
-      ${themesHTML()}${awakeHTML()}`;
+      ${themesHTML()}${chimeHTML()}${volumeHTML()}${awakeHTML()}`;
   }
   const chipHTML = (sec, i) => `<button type="button" class="chip${Math.round(S.timer.total / 1000) === sec ? " active" : ""}" data-act="tpre" data-v="${sec}">${fmtDur(sec)}<span class="x" data-act="tdel" data-i="${i}" role="button" aria-label="Remove ${fmtDur(sec)}">×</span></button>`;
   function panelTimer() {
@@ -474,6 +580,8 @@
     aw.disabled = !wakeSupported(); aw.title = wakeSupported() ? "Keep the screen from turning off" : "Not supported in this browser";
     q("span", aw).textContent = on ? "Awake: ON" : "Stay awake";
     fs.innerHTML = (fsActive ? ICON_EXIT : ICON_FS) + `<span>${fsActive ? "Exit" : "Full screen"}</span>`;
+    const cb = q("#clkChime");
+    if (cb) { cb.innerHTML = prefs.chime.on ? ICON_BELL : ICON_BELL_OFF; cb.classList.toggle("on", prefs.chime.on); cb.setAttribute("aria-pressed", prefs.chime.on); cb.title = prefs.chime.on ? "Chime on (tap to turn off)" : "Chime off (tap to turn on)"; }
     const pb = q("#clkPip"); if (pb) { pb.classList.toggle("on", !!pipWin); q("span", pb).textContent = pipWin ? "Close mini" : "Mini window"; pb.setAttribute("aria-pressed", !!pipWin); }
     const f = q("#clkFmt"), ty = q("#clkType");
     if (f) f.textContent = prefs.format === "12" ? "12h → 24h" : "24h → 12h";
@@ -488,7 +596,7 @@
     q("#clkPanel").innerHTML = tab === "clock" ? panelClock() : tab === "timer" ? panelTimer() : panelPomo();
     q("#clkFmt").hidden = q("#clkType").hidden = tab !== "clock";
     MAIN.last = {}; MAIN.rot = {};
-    updateBar(); pipRender(); tick();
+    updateBar(); pipRender(); updateChimeStatus(true); tick();
   }
   function updateClock(now, ctx) {
     const t = prefs.type, c = prefs[t], last = ctx.last, Q = (s) => ctx.root.querySelector(s);
@@ -549,9 +657,9 @@
     if (vis && q("#clkBody")) {
       if (tab === "clock") updateClock(new Date(), MAIN); else updateRing(tab);
     }
-    pipUpdate(); updatePill(); wakeSync();
+    chimeTick(); updateChimeStatus(); pipUpdate(); updatePill(); wakeSync();
     clearTimeout(tm);
-    tm = setTimeout(tick, vis ? 250 : S.timer.running || S.pomo.running || pipWin ? 1000 : 5000);
+    tm = setTimeout(tick, vis ? 250 : S.timer.running || S.pomo.running || pipWin ? 1000 : prefs.chime.on ? 4000 : 5000);
   }
 
   /* ------------------------------------------------------------------ events */
@@ -588,6 +696,18 @@
         saveState(); break;
       }
       case "stest": unlockAudio(); return playAlarm(true);
+      case "cpreset": prefs.chime.preset = v; cancelChime(); break;
+      case "ctest": {
+        unlockAudio();
+        if (prefs.muted) return typeof toast === "function" && toast("Sounds are muted.");
+        if (actx && master) playVoice(prefs.chime.sound, actx.currentTime + 0.03, master);
+        return;
+      }
+      case "chimeToggle": {
+        prefs.chime.on = !prefs.chime.on; cancelChime(); if (prefs.chime.on) unlockAudio();
+        if (typeof toast === "function") toast(prefs.chime.on ? "Chime on 🔔" : "Chime off 🔕");
+        break;
+      }
       case "awake": prefs.keepAwake = !prefs.keepAwake; if (prefs.keepAwake) acquireWake(true); else if (!fsActive) releaseWake(); break;
       case "full": return fsActive ? exitFull() : enterFull();
       default: return;
@@ -607,7 +727,20 @@
       if (k === "keepAwake") { if (t.checked) acquireWake(true); else if (!fsActive) releaseWake(); }
       persist(); render();
     } else if (t.dataset.popt) { prefs.pomo[t.dataset.popt] = t.checked; persist(); }
-    else if (t.dataset.sel === "tone") { prefs.tone = ["chime", "beep", "bell"].includes(t.value) ? t.value : "chime"; persist(); unlockAudio(); playAlarm(true); }
+    else if (t.dataset.sel === "tone") { prefs.tone = VOICE_KEYS.includes(t.value) ? t.value : "chime"; persist(); unlockAudio(); playAlarm(true); }
+    else if (t.dataset.chime) {
+      const k = t.dataset.chime;
+      if (k === "quiet") prefs.chime.quiet.on = t.checked; else prefs.chime[k] = t.checked;
+      if (k === "on" && t.checked) unlockAudio();
+      cancelChime(); persist(); render();
+    } else if (t.dataset.csel) {
+      prefs.chime.sound = VOICE_KEYS.includes(t.value) ? t.value : "bell"; cancelChime(); persist(); render();
+      unlockAudio(); if (!prefs.muted && actx && master) playVoice(prefs.chime.sound, actx.currentTime + 0.03, master);
+    } else if (t.dataset.cnum) { prefs.chime.custom = clamp(t.value, 1, 720); cancelChime(); persist(); render(); }
+    else if (t.dataset.q) {
+      if (/^([01]\d|2[0-3]):[0-5]\d$/.test(t.value)) { prefs.chime.quiet[t.dataset.q] = t.value; cancelChime(); persist(); render(); }
+    } else if (t.dataset.mute !== undefined) { prefs.muted = t.checked; applyVolume(); if (prefs.muted) cancelChime(); persist(); render(); }
+    else if (t.dataset.vol !== undefined) { persist(); }
     else if (t.dataset.pn) {
       const lim = { focus: [1, 180], short: [1, 60], long: [1, 90], every: [2, 12] }[t.dataset.pn];
       prefs.pomo[t.dataset.pn] = clamp(t.value, lim[0], lim[1]);
@@ -626,6 +759,7 @@
             <button type="button" class="clk-sbtn fs-only" data-act="cycle" id="clkTheme">🎨 Theme</button>
             <button type="button" class="clk-sbtn fs-only" data-act="fmtToggle" id="clkFmt"></button>
             <button type="button" class="clk-sbtn fs-only" data-act="typeToggle" id="clkType"></button>
+            <button type="button" class="clk-sbtn icon" data-act="chimeToggle" id="clkChime" aria-label="Chime on or off"></button>
             <button type="button" class="clk-sbtn" data-act="pip" id="clkPip">${ICON_PIP}<span>Mini window</span></button>
             <button type="button" class="clk-sbtn" data-act="awake" id="clkAwake">${ICON_SUN}<span>Stay awake</span></button>
             <button type="button" class="clk-sbtn" data-act="full" id="clkFs"></button>
@@ -646,12 +780,23 @@
       onAction(el);
     });
     v.addEventListener("change", onChange);
+    v.addEventListener("input", (e) => {                      // live volume while dragging the slider
+      if (e.target.dataset.vol === undefined) return;
+      prefs.volume = clamp(e.target.value, 0, 100) / 100; applyVolume();
+      const lbl = q("#volVal"); if (lbl) lbl.textContent = Math.round(prefs.volume * 100) + "%";
+    });
     const st = q("#clkStage");
     st.addEventListener("pointermove", showBar); st.addEventListener("pointerdown", showBar);
     new MutationObserver(() => { if (viewVisible()) { MAIN.last = {}; tick(); } else if (fsActive) exitFull(); else tick(); })
       .observe(v, { attributes: true, attributeFilter: ["class"] });
   }
 
+  window.dayBloomClockBusy = () => !!prefs && (viewVisible() || fsActive || !!pipWin || S.timer.running || S.pomo.running);
+  window.dayBloomClockRefresh = () => {                    // settings arrived from another device
+    if (!prefs || !q("#clkStage")) return;
+    data.settings.clock = prefs = sanitize(merge(DEF, data.settings.clock));
+    applyVolume(); cancelChime(); render();
+  };
   window.bindClock = function bindClock() {
     if (q("#clkStage") || !q("#clockView")) return;      // already built, or markup missing
     if (!data.settings) data.settings = {};
@@ -664,6 +809,8 @@
       if (typeof goToView === "function") goToView("clock");
       render();
     });
+    const wakeAudio = () => { if (prefs.chime.on || prefs.sound) unlockAudio(); };       // browsers only allow sound after a tap/click
+    ["pointerdown", "keydown", "touchend"].forEach((ev) => document.addEventListener(ev, wakeAudio, { passive: true }));
     document.addEventListener("visibilitychange", () => { MAIN.last = {}; tick(); });
     document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && fsActive) exitFull(); });
     document.addEventListener("webkitfullscreenchange", () => { if (!document.webkitFullscreenElement && fsActive) exitFull(); });

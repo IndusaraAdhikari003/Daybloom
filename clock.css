@@ -186,3 +186,10 @@ body.clk-lock{overflow:hidden}
 .is-pip .clk-act{flex:0 0 auto;width:46px;height:46px;min-width:0;max-width:none;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
 .is-pip .clk-act.wide{width:auto;padding:0 18px;border-radius:23px;font-size:13px}
 .is-pip .clk-act svg{width:20px;height:20px}
+
+/* ---------- chime + volume ---------- */
+.clk-sbtn.icon{width:38px;padding:0;justify-content:center}
+.clk-sbtn.icon svg{width:18px;height:18px}
+.vol{display:flex;align-items:center;gap:10px;margin:4px 0 6px}
+.vol input[type=range]{flex:1;accent-color:var(--accent);height:28px}
+.vol b{min-width:42px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums}

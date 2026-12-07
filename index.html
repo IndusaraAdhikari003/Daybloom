@@ -20,19 +20,36 @@
   <div id="toast" class="toast"></div>
 
   <div id="authScreen" class="auth-screen">
-    <form id="authForm" class="auth-card">
+    <form id="authForm" class="auth-card" novalidate>
       <div class="logo" style="margin:0 auto 14px;">✿</div>
       <h2 id="authTitle">Welcome back 🌸</h2>
-      <p class="muted" style="margin-bottom:18px;">Your tasks, calendar and notes — private to you, on every device.</p>
-      <div id="authError" class="auth-error" style="display:none;"></div>
-      <label>Email<input id="authEmail" type="email" required autocomplete="email" placeholder="you@example.com"></label>
-      <label>Password<input id="authPassword" type="password" required autocomplete="current-password" minlength="8" placeholder="At least 8 characters"></label>
+      <p class="muted" id="authSub" style="margin-bottom:16px;">Your tasks, calendar and notes, private to you on every device.</p>
+      <div id="authMsg" class="auth-msg" role="alert" hidden></div>
+      <label id="rowEmail">Email<input id="authEmail" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com"></label>
+      <label id="rowPass">
+        <span class="pw-label">Password<button type="button" id="pwToggle" class="text-btn pw-toggle" aria-pressed="false">Show</button></span>
+        <input id="authPassword" type="password" autocomplete="current-password" placeholder="Your password">
+      </label>
+      <div id="pwMeter" class="pw-meter" data-s="0" hidden><div class="bar"><i></i><i></i><i></i><i></i></div><small id="pwHint"></small></div>
+      <label id="rowPass2" hidden>Confirm password<input id="authPassword2" type="password" autocomplete="new-password" placeholder="Type it again"></label>
       <button type="submit" id="authSubmit" class="primary auth-submit">Log in</button>
-      <p class="muted" style="margin-top:16px;">
+      <p class="auth-links"><button type="button" id="authForgot" class="text-btn">Forgot password?</button></p>
+      <p id="authResend" class="auth-links" hidden><button type="button" id="authResendBtn" class="text-btn">Resend confirmation email</button></p>
+      <p id="authSwitch" class="muted" style="margin-top:14px;">
         <span id="authSwitchText">New here?</span>
         <button type="button" id="authSwitchBtn" class="text-btn">Create an account</button>
       </p>
     </form>
+  </div>
+
+  <div id="loadFail" class="auth-screen" hidden>
+    <div class="auth-card">
+      <div class="logo" style="margin:0 auto 14px;">!</div>
+      <h2>Couldn't load your planner</h2>
+      <p class="muted" id="loadFailMsg" style="margin:8px 0 18px;"></p>
+      <button type="button" id="loadRetry" class="primary auth-submit">Try again</button>
+      <p style="margin-top:14px"><button type="button" id="loadLogout" class="text-btn">Log out</button></p>
+    </div>
   </div>
 
   <div id="appRoot" style="display:none;">
@@ -45,6 +62,7 @@
       </div>
     </div>
     <div class="top-actions">
+      <span class="sync-badge" id="syncBadge" hidden role="status"></span>
       <button class="clk-pill" id="clkPill" hidden type="button" aria-label="Running timer"></button>
       <button class="icon-btn" id="todayBtn" title="Go to today">Today</button>
       <button class="icon-btn" id="themeQuick" title="Change theme">🎨</button>
@@ -197,6 +215,31 @@
             <button class="danger" id="clearData">Reset all data</button>
             <button class="secondary" id="logoutBtn" style="margin-top:10px;">Log out</button>
           </div>
+          <div class="card setting-card" id="accountCard">
+            <h2>🔐 Account &amp; security</h2>
+            <p class="muted">Signed in as <b id="acctEmail">…</b></p>
+            <div class="sync-line"><i id="syncDot" class="sync-dot"></i><span id="syncText">Checking…</span><button type="button" class="text-btn" id="syncRetry" hidden>Retry now</button></div>
+
+            <h3 class="sub-h">Change password</h3>
+            <form id="pwForm" class="acct-form" novalidate>
+              <input id="pwCur" type="password" autocomplete="current-password" placeholder="Current password" aria-label="Current password">
+              <input id="pwNew" type="password" autocomplete="new-password" placeholder="New password (8+ characters)" aria-label="New password">
+              <input id="pwNew2" type="password" autocomplete="new-password" placeholder="Confirm new password" aria-label="Confirm new password">
+              <button class="secondary" id="pwSave">Update password</button>
+            </form>
+
+            <h3 class="sub-h">Sessions</h3>
+            <label class="acct-row"><span>Auto log out when idle</span>
+              <select id="idleSel" aria-label="Auto log out after inactivity"><option value="0">Never</option><option value="15">15 minutes</option><option value="60">1 hour</option><option value="480">8 hours</option><option value="1440">24 hours</option></select>
+            </label>
+            <p class="muted small">This device only. The clock page is never counted as idle. Good for shared computers.</p>
+            <button class="secondary" id="logoutAll">Log out of all devices</button>
+
+            <h3 class="sub-h">Your data</h3>
+            <button class="secondary" id="exportData">Download my data (JSON)</button>
+            <button class="danger" id="deleteAccount">Delete my account</button>
+            <p class="muted small" id="acctMsg" role="status"></p>
+          </div>
         </div>
       </section>
     </section>
@@ -252,19 +295,14 @@
   </dialog>
   </div><!-- /#appRoot -->
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="vendor/supabase.js"></script>
   <script src="config.js"></script>
   <script src="cloud-bridge.js"></script>
   <script src="app.js"></script>
   <script src="timetable.js"></script>
   <script src="clock.js"></script>
+  <script src="account.js"></script>
   <script src="auth-ui.js"></script>
-  <script>
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("sw.js").catch(() => {});
-      });
-    }
-  </script>
+  <script src="sw-register.js"></script>
 </body>
 </html>
