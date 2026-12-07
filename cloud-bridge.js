@@ -10,9 +10,12 @@ window.dayBloomUrlHash = location.hash || "";
 
 (function () {
   const cfg = window.DAYBLOOM_CONFIG || {};
-  if (!cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY || cfg.SUPABASE_URL.includes("YOUR-PROJECT") ||
-      !window.supabase || !window.supabase.createClient) {
-    window.dayBloomConfigMissing = true;
+  if (!cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY || cfg.SUPABASE_URL.includes("YOUR-PROJECT")) {
+    window.dayBloomConfigMissing = "config";           // config.js still has the placeholders
+    return;
+  }
+  if (!window.supabase || !window.supabase.createClient) {
+    window.dayBloomConfigMissing = "library";          // vendor/supabase.js did not load (missing upload or blocked)
     return;
   }
 

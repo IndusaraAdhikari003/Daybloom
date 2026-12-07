@@ -10,10 +10,16 @@
 
   /* ---------- helpers ---------- */
   function showConfigError() {
-    document.body.innerHTML = '<div style="max-width:480px;margin:80px auto;font-family:sans-serif;text-align:center;padding:20px;">' +
-      "<h2>⚠️ Setup needed</h2><p>DayBloom needs your Supabase project details before it can run. " +
-      "Open <code>config.js</code> and fill in <code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code>. " +
-      "See <code>SETUP.md</code> for step-by-step instructions.</p></div>";
+    const lib = window.dayBloomConfigMissing === "library";
+    const base = location.origin + location.pathname.replace(/[^/]*$/, "");
+    document.body.innerHTML = '<div style="max-width:520px;margin:70px auto;font-family:sans-serif;text-align:left;padding:22px;line-height:1.6;">' +
+      (lib
+        ? "<h2>⚠️ A file is missing</h2><p>DayBloom couldn't load its login library, <code>vendor/supabase.js</code>.</p>" +
+          "<ol><li>Open <a href=\"" + base + "vendor/supabase.js\"><code>" + base + "vendor/supabase.js</code></a>. It should show lots of code, not a “Page not found”.</li>" +
+          "<li>If it says not found: the <b>vendor</b> folder was not uploaded to GitHub. Upload <code>vendor/supabase.js</code> and commit.</li>" +
+          "<li>Then wait for Netlify to finish and press <b>Ctrl+Shift+R</b>.</li></ol>"
+        : "<h2>⚠️ Setup needed</h2><p>DayBloom needs your Supabase project details. Open <code>config.js</code> in your GitHub repo and fill in " +
+          "<code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code> (see <code>SETUP.md</code>).</p>") + "</div>";
   }
   function showAuth() { el("authScreen").style.display = "flex"; el("appRoot").style.display = "none"; el("loadFail").hidden = true; }
   function showApp() { el("authScreen").style.display = "none"; el("appRoot").style.display = ""; }
